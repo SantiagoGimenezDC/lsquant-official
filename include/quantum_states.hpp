@@ -10,6 +10,10 @@
 #include <complex>
 #include <numeric>
 #include <iostream>
+#include <cassert>
+#include <cmath>
+#include <stdexcept>
+#include <string>
 using namespace std; // for std::complex<double> , and std::vector
 
 
@@ -20,7 +24,13 @@ enum StateType
 {
 	LOCAL_STATE,
 	USER_STATE,
-	RANDOM_STATE
+	RANDOM_STATE,
+	// Random phases over k-points on a single spin-orbital per call:
+	// call number c fills orbital (c mod num_orbitals) of every k-block with
+	// exp(i*phi_k)/sqrt(Nk) and leaves the rest zero (layout ik*num_orbitals + o).
+	// Cycling through all orbitals makes the trace exact over orbitals and
+	// stochastic only over k (exact for k-diagonal operators).
+	ORBITAL_RANDOM_STATE
 };
 
 typedef std::complex<double>  Complex;
@@ -34,7 +44,22 @@ namespace qstates
 	{
 		public:
 
-	  generator():count(0),dim(0),label("default"), num_states(100000000),kind(RANDOM_STATE){ srand(3);}
+	  generator():count(0),dim(0),label("default"), num_states(100000000),kind(RANDOM_STATE),
+	              num_orbitals(0), num_kpoints(0){ srand(3);}
+
+		// Switch to ORBITAL_RANDOM_STATE. num_orbitals = spin-orbitals per k-block,
+		// num_kpoints = number of k-blocks; their product must equal SystemSize().
+		void SetOrbitalRandomStates(const int norb, const int nk)
+		{
+			if( norb <= 0 || nk <= 0 )
+				throw std::invalid_argument("SetOrbitalRandomStates: orbitals and k-points must be positive");
+			kind = ORBITAL_RANDOM_STATE;
+			num_orbitals = norb;
+			num_kpoints  = nk;
+		}
+
+		int NumberOfOrbitals() const { return num_orbitals; }
+		int NumberOfKpoints()  const { return num_kpoints;  }
 
 		int SystemSize() const
 		{
@@ -66,20 +91,32 @@ namespace qstates
 			
 		}
 
-	        bool getQuantumState(size_t r ) //this is for Bismuthene only
+		// Fills `out` with exp(i*phi_k)/sqrt(nk) on orbital `orb` of every k-block,
+		// zero elsewhere. One rand() draw per k-point, in ascending k.
+		void fillOrbitalRandomState(const size_t orb, const size_t norb, const size_t nk)
 		{
-	
-		  size_t SUBDIM = 92*6400;//size_t(out.size());
-		  size_t stride_ = 92; //These are Bismuthene Variables
+			const size_t SUBDIM = norb * nk;
+			if( out.size() != SUBDIM )
+				throw std::runtime_error("orbital random state: system size " + std::to_string(out.size()) +
+				                         " != orbitals x k-points = " + std::to_string(norb) + " x " + std::to_string(nk));
+			std::fill(out.begin(), out.end(), 0.0);
+			for( size_t ik = 0; ik < nk; ik++ ){
+				double phase = 2.0*M_PI*(double)rand() / (double)RAND_MAX ;
+				// same arithmetic as the original hack (bit-identical where it was correct)
+				out[ ik * norb + orb ] = std::polar( 1.0, phase ) / sqrt(double(1.0/norb))/sqrt(double(SUBDIM));
+			}
+		}
 
-		  for( size_t j = 0; j <  SUBDIM; j++ ){
-		    out [j] = 0.0;
-		    if( ( j - ( r - 1 ) ) % stride_ == 0){
-		      double phase = 2.0*M_PI*(double)rand() / (double)RAND_MAX ; 
-		      out [j] = std::polar( 1.0, phase ) / sqrt(double(1.0/stride_))/sqrt(double(SUBDIM));
-		      
-		    }
-		  }
+		// LEGACY: the original Bismuthene hack, still used by Kubo_solver_FFT::compute
+		// (inline_compute-Kubo-kpm-FFT*). Hard-codes 92 spin-orbitals x 6400 k-points and
+		// picks orbital (r-1) mod 92 (r = 0 -> orbital 91, as before). Identical to the
+		// old code for r <= 52; for r >= 53 the old size_t test (j-(r-1)) % 92 also hit
+		// orbital r-53 of k-block 0 (a stray extra entry and rand() draw), which is fixed
+		// here. Prefer SetOrbitalRandomStates() + getQuantumState().
+	        bool getQuantumState(size_t r )
+		{
+		  const size_t norb = 92, nk = 6400;
+		  fillOrbitalRandomState( (r + norb - 1) % norb, norb, nk );
 		  return true;
 		}
 	  
@@ -102,18 +139,18 @@ namespace qstates
 						
 						
 					case RANDOM_STATE:
-					  
-					  //std::srand(47);
-					  //std::cout<<"HACKED for testing: random state set to atom in the middle. "<<count<<std::endl;
+					{
 						const double norm = sqrt(out.size());
 						for( auto&x : out )
 						{
 							auto phi = 2.0*M_PI*(double)rand() / (double)RAND_MAX ;
 							x = Complex(cos(phi)/norm,sin(phi)/norm );
 						}
-								
-					        //std::fill(out.begin(), out.etimend(), 0.0);
-						//out[count] = 1.0;
+						break;
+					}
+					case ORBITAL_RANDOM_STATE:
+						fillOrbitalRandomState( size_t(count) % size_t(num_orbitals),
+						                        size_t(num_orbitals), size_t(num_kpoints) );
 						break;
 				}
 				count++;
@@ -141,6 +178,7 @@ namespace qstates
 		int dim;
 		int num_states;
 		StateType kind;
+		int num_orbitals, num_kpoints;   // ORBITAL_RANDOM_STATE only
 		
 };
 	

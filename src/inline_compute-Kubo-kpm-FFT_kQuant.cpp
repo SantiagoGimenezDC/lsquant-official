@@ -25,15 +25,31 @@ void printWelcomeMessage();
 }
 int main(int argc, char *argv[])
 {
-	// Optional flags (any position):  --dis-seed N  --rv-seed N
+	// Optional flags (any position):  --dis-seed N  --rv-seed N  --rv-type random|orbital
 	// Everything else is positional:  Label numMom R dis_amplitude [dis_type] [dis_conc]
 	const unsigned int DEFAULT_DIS_SEED = 42, DEFAULT_RV_SEED = 3;
 	unsigned int dis_seed = DEFAULT_DIS_SEED, rv_seed = DEFAULT_RV_SEED;
+	std::string rv_type = "random";
 	std::vector<std::string> args;
 	for ( int i = 1; i < argc; i++ )
 	{
 		const std::string arg = argv[i];
-		if ( arg == "--dis-seed" || arg == "--rv-seed" )
+		if ( arg == "--rv-type" )
+		{
+			if ( i + 1 >= argc )
+			{
+				std::cerr << "ERROR: " << arg << " needs a value" << std::endl;
+				return 1;
+			}
+			rv_type = argv[++i];
+			if ( rv_type != "random" && rv_type != "orbital" )
+			{
+				std::cerr << "ERROR: unknown --rv-type '" << rv_type
+				          << "' (use random or orbital)" << std::endl;
+				return 1;
+			}
+		}
+		else if ( arg == "--dis-seed" || arg == "--rv-seed" )
 		{
 			if ( i + 1 >= argc )
 			{
@@ -240,6 +256,21 @@ int main(int argc, char *argv[])
 	std::srand( rv_seed );
 	std::cout << "Disorder seed: " << dis_seed << "   Random-vector seed: " << rv_seed << std::endl;
 
+	// Orbital random vectors: random phases over k on one spin-orbital per vector,
+	// cycling through the spin-orbitals of a k-block (layout ik*norb + o).
+	if ( rv_type == "orbital" )
+	{
+		const int nk   = HAM.Nk;
+		const int norb = HAM.rank() / nk;     // spin-orbitals per k-block
+		gen.SetOrbitalRandomStates( norb, nk );
+		std::cout << "Random vectors: orbital (" << norb << " spin-orbitals x "
+		          << nk << " k-points)" << std::endl;
+		if ( R % norb != 0 )
+			std::cout << "WARNING: R = " << R << " is not a multiple of " << norb
+			          << "; the orbital trace is only exact over full cycles of "
+			          << norb << " vectors." << std::endl;
+	}
+
 	// Output name records the disorder type (and concentration for magnetic types).
 	std::string dis_tag;
 	if ( disorder_amplitude <= 0.0 )      dis_tag = "_noDisorder";
@@ -250,6 +281,7 @@ int main(int argc, char *argv[])
 	// Seeds are only tagged when not the default, so default names are unchanged.
 	if ( disorder_amplitude > 0.0 && dis_seed != DEFAULT_DIS_SEED ) dis_tag += "_disSeed" + std::to_string(dis_seed);
 	if ( rv_seed != DEFAULT_RV_SEED )                               dis_tag += "_rvSeed"  + std::to_string(rv_seed);
+	if ( rv_type == "orbital" )                                     dis_tag += "_rvOrbital";
 
 	std::string outputfilename="Bastin_FFT_V1-V2_"+LABEL+"KPM_M"+S_NUM_MOM+"x"+S_NUM_MOM+"_disAmp"+S_DIS_STR+dis_tag+".conductivity";
 
@@ -280,7 +312,11 @@ void kpmKubo::printHelpMessage()
 		  << "  Optional flags (any position):" << std::endl
 		  << "    --dis-seed N   disorder seed       (default 42)" << std::endl
 		  << "    --rv-seed N    random-vector seed  (default 3)" << std::endl
-		  << "  Non-default seeds are added to the output name (_disSeedN, _rvSeedN)." << std::endl
+		  << "    --rv-type T    random (default): random phases on every entry" << std::endl
+		  << "                   orbital: random phases over k on one spin-orbital per vector," << std::endl
+		  << "                   cycling through the spin-orbitals (use R = multiple of them)" << std::endl
+		  << "  Non-default seeds and --rv-type orbital are added to the output name" << std::endl
+		  << "  (_disSeedN, _rvSeedN, _rvOrbital)." << std::endl
 		  << std::endl;
 	std::cout << "Label will be used to look for Label.Ham, Label.Op1 and Label.Op2" << std::endl;
 	std::cout << "Op1 and Op2 will be used to located the sparse matrix file of two operators for the correlation" << std::endl;
