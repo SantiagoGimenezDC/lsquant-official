@@ -113,12 +113,13 @@ class Graphene_KaneMele: public Device{
   
   public:
     ~Graphene_KaneMele(){
-        if(k_space_){
-          fftw_destroy_plan(fftw_plan_FORWD_);
-	  fftw_destroy_plan(fftw_plan_FORWD_);
-          fftw_free(fft_input_);
-          fftw_free(fft_output_);
-        }
+        // The plans and buffers are created whenever build_Hk() runs (always),
+        // so release them unconditionally; the backward plan used to be skipped
+        // and the forward one destroyed twice.
+        fftw_destroy_plan(fftw_plan_FORWD_);
+        fftw_destroy_plan(fftw_plan_BACK_);
+        fftw_free(fft_input_);
+        fftw_free(fft_output_);
       };
     Graphene_KaneMele();
     Graphene_KaneMele(int, r_type, r_type, r_type, r_type , r_type, r_type, device_vars&);
@@ -133,6 +134,11 @@ class Graphene_KaneMele: public Device{
     virtual void traceover(type* , type* , int , int);
 
     virtual bool isKspace(){ return k_space_; };  
+
+    // k-points kept in the pruned set K: (i, j) grid indices with i < W, j < LE.
+    // Entry ks of a pruned vector holds components ks*4 .. ks*4+3 of k-point
+    // kList()[ks]; in a full-grid vector the same k-point is block (j*W + i).
+    const std::vector<Eigen::Vector2d>& kList() const { return nonZeroList_; }
     virtual int unit_cell_size(){return 4;};  
     virtual void projector(type* );
     void project(type* );

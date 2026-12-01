@@ -18,6 +18,8 @@ set(KPM_LIB_SOURCES
  "Kubo_solver_FFT_postProcess.cpp"
  "Greenwood_FFTs.cpp"
  "Bastin_FFTs.cpp"
+ "kubo_fft_kernels.cpp"
+ "Kubo_solver_FFT_projected.cpp"
  "Device/Device.cpp"
  "Device/Graphene_KaneMele.cpp"
  "sparse_matrix_kquant.cpp"
@@ -133,6 +135,10 @@ target_link_libraries(${MAIN} ${KPM_LIB} )
 
 set(MAIN inline_compute-Kubo-kpm-FFT_kQuant_nonOrth )
 add_executable(${MAIN} inline_compute-Kubo-kpm-FFT_kQuant_nonOrth.cpp )
+target_link_libraries(${MAIN} ${KPM_LIB} )
+
+set(MAIN inline_compute-Kubo-kpm-FFT_projected )
+add_executable(${MAIN} inline_compute-Kubo-kpm-FFT_projected.cpp )
 target_link_libraries(${MAIN} ${KPM_LIB} )
 
 set(MAIN inline_compute-Kubo-kpm-FFT_kQuant )
